@@ -123,6 +123,19 @@ static class Native
     /// <summary>Bring the terminal window hosting <paramref name="pid"/> (or its nearest ancestor with a window) to the front.</summary>
     public static bool FocusProcessWindow(int pid)
     {
+        if (AttachConsole(pid))
+        {
+            try
+            {
+                var h = GetConsoleWindow();
+                if (h != IntPtr.Zero && !IsWindowVisible(h))
+                    h = GetWindow(h, 4); // a Windows Terminal pseudoconsole can be owned by its terminal window
+                if (h != IntPtr.Zero && IsWindowVisible(h))
+                    return FocusWindow(h);
+            }
+            finally { FreeConsole(); }
+        }
+
         var parents = ParentMap();
         var chain = new List<uint>();
         var cur = (uint)pid;
@@ -144,22 +157,17 @@ static class Native
         foreach (var p in chain)
         {
             if (!wins.TryGetValue(p, out var h)) continue;
-            if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
-            keybd_event(0x12, 0, 0, UIntPtr.Zero); // ALT tap unlocks SetForegroundWindow
-            keybd_event(0x12, 0, 2, UIntPtr.Zero);
-            return SetForegroundWindow(h);
+            return FocusWindow(h);
         }
-        if (!AttachConsole(pid)) return false;
-        try
-        {
-            var h = GetConsoleWindow();
-            if (h == IntPtr.Zero || !IsWindowVisible(h)) return false;
-            if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
-            keybd_event(0x12, 0, 0, UIntPtr.Zero);
-            keybd_event(0x12, 0, 2, UIntPtr.Zero);
-            return SetForegroundWindow(h);
-        }
-        finally { FreeConsole(); }
+        return false;
+    }
+
+    static bool FocusWindow(IntPtr h)
+    {
+        if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
+        keybd_event(0x12, 0, 0, UIntPtr.Zero); // ALT tap unlocks SetForegroundWindow
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        return SetForegroundWindow(h);
     }
 
     public static void ForceTopmost(IntPtr hwnd) =>
